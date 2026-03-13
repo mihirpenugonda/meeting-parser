@@ -1,0 +1,396 @@
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #e0e0e0;
+  background-color: #1a1a2e;
+}
+
+.app {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+h1 {
+  font-size: 24px;
+  margin-bottom: 16px;
+  color: #fff;
+}
+
+h2 {
+  font-size: 18px;
+  margin: 0;
+  color: #fff;
+}
+
+h3 {
+  font-size: 14px;
+  margin: 12px 0 8px;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: #16213e;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot.green { background: #4caf50; }
+.dot.red { background: #f44336; }
+.dot.grey { background: #666; }
+
+.timestamp {
+  margin-left: auto;
+  color: #666;
+  font-size: 12px;
+}
+
+button {
+  padding: 4px 12px;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: #0f3460;
+  color: #e0e0e0;
+  cursor: pointer;
+  font-size: 12px;
+}
+button:hover {
+  background: #1a4a7a;
+}
+
+.error-box {
+  padding: 12px;
+  margin: 12px 0;
+  background: #3e1a1a;
+  border: 1px solid #f44336;
+  border-radius: 8px;
+  color: #ff6b6b;
+}
+
+.no-meeting {
+  text-align: center;
+  padding: 40px 20px;
+  color: #666;
+}
+.no-meeting p:first-child {
+  font-size: 18px;
+  color: #888;
+}
+.hint {
+  font-size: 12px;
+  color: #555;
+}
+
+.meeting-card {
+  background: #16213e;
+  border: 1px solid #0f3460;
+  border-radius: 12px;
+  padding: 16px;
+  margin-top: 12px;
+}
+
+.meeting-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.meeting-code {
+  font-family: monospace;
+  font-size: 12px;
+  padding: 2px 8px;
+  background: #0f3460;
+  border-radius: 4px;
+  color: #4fc3f7;
+}
+
+.url {
+  font-size: 11px;
+  color: #4fc3f7;
+  margin-bottom: 4px;
+  word-break: break-all;
+  opacity: 0.7;
+}
+
+.email {
+  font-size: 11px;
+  color: #81c784;
+  margin-bottom: 12px;
+  opacity: 0.7;
+}
+
+.controls-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.control {
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.control.on {
+  background: #1b5e20;
+  color: #81c784;
+}
+.control.off {
+  background: #b71c1c33;
+  color: #ef5350;
+}
+.control.presenting {
+  background: #e65100;
+  color: #ffcc80;
+}
+
+.presentation-banner {
+  padding: 8px 12px;
+  background: #e6510033;
+  border-left: 3px solid #e65100;
+  border-radius: 4px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: #ffcc80;
+}
+
+.participants-section {
+  border-top: 1px solid #0f3460;
+  padding-top: 8px;
+}
+
+.source-hint {
+  font-size: 10px;
+  color: #555;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.participant-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.participant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.participant:hover {
+  background: #0f346033;
+}
+
+.participant-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.badge.you {
+  background: #1565c0;
+  color: #90caf9;
+}
+.badge.host {
+  background: #4a148c;
+  color: #ce93d8;
+}
+.badge.presenting {
+  background: #e65100;
+  color: #ffcc80;
+}
+
+.mic-status {
+  font-size: 11px;
+  color: #666;
+}
+.mic-status.muted {
+  color: #ef5350;
+}
+
+/* Screenshot */
+.screenshot-section {
+  margin-top: 12px;
+  background: #16213e;
+  border: 1px solid #0f3460;
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.screenshot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.screenshot-header h3 {
+  margin: 0;
+}
+
+.screenshot-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.interval-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #888;
+}
+
+.interval-input {
+  width: 36px;
+  padding: 2px 4px;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #0f3460;
+  color: #e0e0e0;
+  font-size: 12px;
+  text-align: center;
+}
+
+.screenshot-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  background: #1b5e20;
+  border-radius: 10px;
+  color: #81c784;
+}
+
+.screenshot-preview {
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0a0a1a;
+}
+
+.screenshot-preview img {
+  width: 100%;
+  display: block;
+  border-radius: 8px;
+}
+
+.screenshot-path {
+  font-size: 10px;
+  color: #444;
+  padding: 4px 8px;
+  word-break: break-all;
+}
+
+/* Event Log */
+.event-log-section {
+  margin-top: 16px;
+  background: #16213e;
+  border: 1px solid #0f3460;
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.event-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.event-log-header h3 {
+  margin: 0;
+}
+
+.event-log {
+  max-height: 300px;
+  overflow-y: auto;
+  font-size: 12px;
+  font-family: "SF Mono", "Menlo", monospace;
+}
+
+.event-log::-webkit-scrollbar {
+  width: 4px;
+}
+.event-log::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 2px;
+}
+
+.event-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  margin-bottom: 2px;
+}
+.event-row:hover {
+  background: #0f346033;
+}
+
+.event-row.event-positive {
+  border-left: 2px solid #4caf50;
+}
+.event-row.event-negative {
+  border-left: 2px solid #f44336;
+}
+.event-row.event-neutral {
+  border-left: 2px solid #666;
+}
+
+.event-icon {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: #0f3460;
+  color: #4fc3f7;
+}
+
+.event-time {
+  color: #555;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.event-label {
+  color: #aaa;
+}
+
+.event-participant {
+  color: #4fc3f7;
+  font-weight: 600;
+}
+
+.event-detail {
+  color: #666;
+  font-style: italic;
+}
