@@ -50,7 +50,8 @@ public func ax_list_browser_pids() -> UnsafeMutablePointer<CChar> {
         "company.thebrowser.Browser",
         "com.microsoft.edgemac",
         "com.brave.Browser",
-        "com.apple.Safari"
+        "com.apple.Safari",
+        "com.tinyspeck.slackmacgap"
     ]
     let apps = NSWorkspace.shared.runningApplications
     var result: [[String: Any]] = []
@@ -216,6 +217,19 @@ private func findElementsByRoleAndDescription(in element: AXUIElement, role: Str
 
     for child in axChildren(element) {
         results.append(contentsOf: findElementsByRoleAndDescription(in: child, role: role, descContains: descContains, depth: depth + 1, maxDepth: maxDepth))
+    }
+    return results
+}
+
+private func findElementsByDescription(in element: AXUIElement, descContains: String, depth: Int, maxDepth: Int) -> [AXUIElement] {
+    if depth > maxDepth { return [] }
+    var results: [AXUIElement] = []
+    let d = axStringValue(element, kAXDescriptionAttribute) ?? ""
+    if !descContains.isEmpty && d.contains(descContains) {
+        results.append(element)
+    }
+    for child in axChildren(element) {
+        results.append(contentsOf: findElementsByDescription(in: child, descContains: descContains, depth: depth + 1, maxDepth: maxDepth))
     }
     return results
 }
@@ -519,6 +533,178 @@ public func ax_scrape_google_meet(_ pid: Int32) -> UnsafeMutablePointer<CChar> {
     }
 
     return jsonStringPretty(result)
+}
+
+// MARK: - Slack Huddle Scraper
+
+private func scrapeSlackHuddleWindow(_ window: AXUIElement, windowTitle: String) -> UnsafeMutablePointer<CChar> {
+    var result: [String: Any] = [
+        "detected": true,
+        "platform": "slack_huddle",
+        "windowTitle": windowTitle
+    ]
+
+    // Extract huddle title
+    // Chrome often splits "Huddle with satyam" into two AXStaticText nodes:
+    // "Huddle with" and "satyam". We need to detect this and concatenate.
+
+    // Approach 1: find title span directly by DOM class
+    if let titleElem = findElementByDomClass(in: window, className: "p-huddle_window_titlebar__title", depth: 0, maxDepth: 30) {
+        if let titleText = axStringValue(titleElem, kAXValueAttribute), !titleText.isEmpty {
+            result["meetingTitle"] = titleText
+        } else if let titleText = axStringValue(titleElem, kAXTitleAttribute), !titleText.isEmpty {
+            result["meetingTitle"] = titleText
+        } else {
+            // Collect all child text and join — handles split text nodes
+            let texts = collectTextValues(in: titleElem, depth: 0, maxDepth: 5)
+            let joined = texts.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            if !joined.isEmpty {
+                result["meetingTitle"] = joined
+            }
+        }
+    }
+
+    // Approach 2: search toolbar, handle split text nodes
+    if result["meetingTitle"] == nil || (result["meetingTitle"] as? String) == "Huddle with" || (result["meetingTitle"] as? String) == "Huddle in" {
+        for role in ["AXToolbar", "AXGroup"] {
+            if let titleBar = findElementByRoleAndDescription(in: window, role: role, descContains: "Huddle window actions", depth: 0, maxDepth: 30) {
+                let texts = collectTextValues(in: titleBar, depth: 0, maxDepth: 8)
+                // First try: find a single text with the full title
+                for text in texts {
+                    if text.hasPrefix("Huddle with ") || text.hasPrefix("Huddle in ") {
+                        result["meetingTitle"] = text
+                        break
+                    }
+                }
+                // Second try: if we found split text "Huddle with" + "name", concatenate
+                if result["meetingTitle"] == nil || (result["meetingTitle"] as? String) == "Huddle with" || (result["meetingTitle"] as? String) == "Huddle in" {
+                    for (i, text) in texts.enumerated() {
+                        if (text == "Huddle with" || text == "Huddle in") && i + 1 < texts.count {
+                            let name = texts[i + 1].trimmingCharacters(in: .whitespaces)
+                            if !name.isEmpty && name != "Change view" {
+                                result["meetingTitle"] = text + " " + name
+                                break
+                            }
+                        }
+                    }
+                }
+                if let title = result["meetingTitle"] as? String, title.hasPrefix("Huddle") && title.count > 12 {
+                    break
+                }
+            }
+        }
+    }
+
+    // Extract participants from Gallery grid
+    // Grid cells have aria-label="View X's profile" → AX description
+    // Filter out: pending/invited users (DOM ID contains "_pending") and duplicates
+    var participants: [[String: Any]] = []
+    var seenNames = Set<String>()
+    let profileElements = findElementsByDescription(in: window, descContains: "'s profile", depth: 0, maxDepth: 35)
+    for elem in profileElements {
+        let desc = axStringValue(elem, kAXDescriptionAttribute) ?? ""
+
+        // Skip pending/invited users — their DOM ID ends with "_pending"
+        if let domId = axStringValue(elem, "AXDOMIdentifier") {
+            if domId.contains("_pending") {
+                continue
+            }
+        }
+
+        // Extract name from "View X's profile"
+        if desc.hasPrefix("View ") && desc.hasSuffix("'s profile") {
+            let name = String(desc.dropFirst(5).dropLast(10))
+            if !name.isEmpty && !seenNames.contains(name) {
+                seenNames.insert(name)
+                participants.append([
+                    "name": name,
+                    "isYou": false,
+                    "isHost": false,
+                    "isPresenting": false,
+                    "isMuted": false,
+                    "source": "huddleGrid"
+                ])
+            }
+        }
+    }
+
+    result["participants"] = participants
+    result["participantCount"] = participants.count
+
+    // Scrape controls from "Huddles actions" toolbar
+    // Mic: "Mute microphone" = mic ON, "Unmute microphone" = mic OFF
+    if let micBtn = findButtonByDescription(in: window, descContains: "microphone", depth: 0, maxDepth: 35) {
+        let micDesc = axStringValue(micBtn, kAXDescriptionAttribute) ?? ""
+        result["micMuted"] = micDesc.lowercased().contains("unmute")
+        result["micButtonLabel"] = micDesc
+    }
+
+    // Camera: "Turn on camera" = cam OFF, "Turn off camera" = cam ON
+    if let camBtn = findButtonByDescription(in: window, descContains: "camera", depth: 0, maxDepth: 35) {
+        let camDesc = axStringValue(camBtn, kAXDescriptionAttribute) ?? ""
+        // Skip "Video settings" or other camera-related but non-toggle buttons
+        if camDesc.lowercased().contains("turn on") || camDesc.lowercased().contains("turn off") {
+            result["cameraMuted"] = camDesc.lowercased().contains("turn on")
+            result["cameraButtonLabel"] = camDesc
+        }
+    }
+
+    // Screen share: "Share your screen" with aria-pressed state
+    if let shareBtn = findButtonByDescription(in: window, descContains: "Share your screen", depth: 0, maxDepth: 35) {
+        let pressed = axStringValue(shareBtn, kAXValueAttribute) ?? "0"
+        result["screenShareActive"] = (pressed == "1" || pressed == "true")
+    }
+    // Also check for "Stop sharing" as alternative
+    if result["screenShareActive"] == nil {
+        if let stopBtn = findButtonByDescription(in: window, descContains: "Stop sharing", depth: 0, maxDepth: 35) {
+            result["screenShareActive"] = true
+        }
+    }
+
+    // Detect lounge/status messages
+    let statusTexts = collectTextValues(in: window, depth: 0, maxDepth: 35)
+    for text in statusTexts {
+        if text.contains("the only one in this huddle") {
+            // Only participant is the user
+            // If we have 1 participant in the list, mark them as "you"
+            if var parts = result["participants"] as? [[String: Any]], parts.count == 1 {
+                parts[0]["isYou"] = true
+                result["participants"] = parts
+            }
+        }
+    }
+
+    return jsonStringPretty(result)
+}
+
+@_cdecl("ax_scrape_slack_huddle")
+public func ax_scrape_slack_huddle(_ pid: Int32) -> UnsafeMutablePointer<CChar> {
+    let appElement = AXUIElementCreateApplication(pid)
+
+    guard let windows = axValue(appElement, kAXWindowsAttribute) as? [AXUIElement] else {
+        return jsonString(["detected": false])
+    }
+
+    // For browsers: only deep-search windows with "Slack" or "Huddle" in title
+    // For native Slack: search all windows
+    let isNativeSlack = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.tinyspeck.slackmacgap"
+
+    for win in windows {
+        let title = axStringValue(win, kAXTitleAttribute) ?? ""
+        let titleLower = title.lowercased()
+
+        // Skip non-Slack windows in browsers for efficiency
+        if !isNativeSlack && !titleLower.contains("slack") && !titleLower.contains("huddle") {
+            continue
+        }
+
+        // Look for the definitive huddle indicator: "Leave Huddle" button
+        if let _ = findButtonByDescription(in: win, descContains: "Leave Huddle", depth: 0, maxDepth: 35) {
+            return scrapeSlackHuddleWindow(win, windowTitle: title)
+        }
+    }
+
+    return jsonString(["detected": false])
 }
 
 // MARK: - Full AX Tree Dump (Debug)

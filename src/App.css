@@ -104,10 +104,32 @@ button:hover {
 }
 
 .meeting-header {
+  margin-bottom: 8px;
+}
+
+.meeting-title-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.platform-badge {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  flex-shrink: 0;
+}
+.platform-badge.google_meet {
+  background: #1a73e8;
+  color: #fff;
+}
+.platform-badge.slack_huddle {
+  background: #4a154b;
+  color: #e8d5ea;
 }
 
 .meeting-code {

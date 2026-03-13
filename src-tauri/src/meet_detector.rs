@@ -3,7 +3,10 @@ use std::collections::HashSet;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 
+// =============================================================================
 // FFI declarations for Swift bridge
+// =============================================================================
+
 extern "C" {
     fn ax_check_accessibility_permission() -> bool;
     fn ax_request_accessibility_permission() -> bool;
@@ -11,6 +14,7 @@ extern "C" {
     fn ax_list_browser_pids() -> *mut c_char;
     fn ax_get_window_titles(pid: i32) -> *mut c_char;
     fn ax_scrape_google_meet(pid: i32) -> *mut c_char;
+    fn ax_scrape_slack_huddle(pid: i32) -> *mut c_char;
     #[allow(dead_code)]
     fn ax_dump_tree(pid: i32, max_depth: i32) -> *mut c_char;
     fn ax_capture_meet_screenshot(pid: i32, output_path: *const c_char) -> *mut c_char;
@@ -29,6 +33,10 @@ fn ffi_string(ptr: *mut c_char) -> String {
     s
 }
 
+// =============================================================================
+// Permission helpers
+// =============================================================================
+
 pub fn check_accessibility_permission() -> bool {
     unsafe { ax_check_accessibility_permission() }
 }
@@ -36,6 +44,10 @@ pub fn check_accessibility_permission() -> bool {
 pub fn request_accessibility_permission() -> bool {
     unsafe { ax_request_accessibility_permission() }
 }
+
+// =============================================================================
+// Process discovery
+// =============================================================================
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BrowserProcess {
@@ -55,6 +67,16 @@ pub fn get_window_titles(pid: i32) -> Vec<String> {
     serde_json::from_str(&json).unwrap_or_default()
 }
 
+fn find_process(bundle_id: &str) -> Option<i32> {
+    let c_bid = CString::new(bundle_id).ok()?;
+    let pid = unsafe { ax_find_process(c_bid.as_ptr()) };
+    if pid >= 0 { Some(pid) } else { None }
+}
+
+// =============================================================================
+// Data types
+// =============================================================================
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Participant {
     pub name: String,
@@ -73,6 +95,8 @@ pub struct Participant {
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct MeetingState {
     pub detected: bool,
+    #[serde(default)]
+    pub platform: Option<String>,
     #[serde(rename = "windowTitle", default)]
     pub window_title: Option<String>,
     #[serde(default)]
@@ -128,6 +152,90 @@ pub struct PollResult {
     pub events: Vec<MeetingEvent>,
 }
 
+// =============================================================================
+// Platform scraper interface
+//
+// To add a new platform:
+// 1. Create a struct implementing PlatformScraper
+// 2. Add the corresponding @_cdecl Swift function in ax_bridge.swift
+// 3. Add the FFI declaration in the extern "C" block above
+// 4. Register the scraper in MeetDetector::new()
+// =============================================================================
+
+trait PlatformScraper: Send + Sync {
+    /// Human-readable platform name (e.g., "Google Meet", "Slack Huddle")
+    fn name(&self) -> &str;
+
+    /// Bundle IDs of apps that can host this platform
+    fn bundle_ids(&self) -> &[&str];
+
+    /// Attempt to scrape meeting state from a process.
+    /// Returns Some(state) with detected=true if a meeting is found, None otherwise.
+    fn scrape(&self, pid: i32) -> Option<MeetingState>;
+}
+
+// =============================================================================
+// Google Meet scraper
+// =============================================================================
+
+struct GoogleMeetScraper;
+
+impl PlatformScraper for GoogleMeetScraper {
+    fn name(&self) -> &str {
+        "google_meet"
+    }
+
+    fn bundle_ids(&self) -> &[&str] {
+        &[
+            "com.google.Chrome",
+            "company.thebrowser.Browser",
+            "com.microsoft.edgemac",
+            "com.brave.Browser",
+            "com.apple.Safari",
+        ]
+    }
+
+    fn scrape(&self, pid: i32) -> Option<MeetingState> {
+        let json = ffi_string(unsafe { ax_scrape_google_meet(pid) });
+        serde_json::from_str::<MeetingState>(&json)
+            .ok()
+            .filter(|s| s.detected)
+    }
+}
+
+// =============================================================================
+// Slack Huddle scraper
+// =============================================================================
+
+struct SlackHuddleScraper;
+
+impl PlatformScraper for SlackHuddleScraper {
+    fn name(&self) -> &str {
+        "slack_huddle"
+    }
+
+    fn bundle_ids(&self) -> &[&str] {
+        &[
+            "com.google.Chrome",
+            "company.thebrowser.Browser",
+            "com.microsoft.edgemac",
+            "com.brave.Browser",
+            "com.tinyspeck.slackmacgap",
+        ]
+    }
+
+    fn scrape(&self, pid: i32) -> Option<MeetingState> {
+        let json = ffi_string(unsafe { ax_scrape_slack_huddle(pid) });
+        serde_json::from_str::<MeetingState>(&json)
+            .ok()
+            .filter(|s| s.detected)
+    }
+}
+
+// =============================================================================
+// State diffing (generates events from state changes)
+// =============================================================================
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -157,7 +265,7 @@ fn diff_states(prev: &MeetingState, curr: &MeetingState) -> Vec<MeetingEvent> {
             participant: None,
             detail: prev.meeting_title.clone().or(prev.meeting_code.clone()),
         });
-        return events; // No point diffing further
+        return events;
     }
 
     if !curr.detected {
@@ -186,7 +294,7 @@ fn diff_states(prev: &MeetingState, curr: &MeetingState) -> Vec<MeetingEvent> {
         });
     }
 
-    // Per-participant state changes (mute, presenting, host)
+    // Per-participant state changes
     for curr_p in &curr.participants {
         if let Some(prev_p) = prev.participants.iter().find(|p| p.name == curr_p.name) {
             if prev_p.is_muted != curr_p.is_muted {
@@ -307,22 +415,24 @@ fn diff_states(prev: &MeetingState, curr: &MeetingState) -> Vec<MeetingEvent> {
     events
 }
 
-const BROWSER_BUNDLES: &[&str] = &[
-    "com.google.Chrome",
-    "company.thebrowser.Browser",
-    "com.microsoft.edgemac",
-    "com.brave.Browser",
-    "com.apple.Safari",
-];
+// =============================================================================
+// Meet Detector — coordinator that polls all platform scrapers
+// =============================================================================
 
 pub struct MeetDetector {
     last_state: MeetingState,
+    scrapers: Vec<Box<dyn PlatformScraper>>,
 }
 
 impl MeetDetector {
     pub fn new() -> Self {
         Self {
             last_state: MeetingState::default(),
+            scrapers: vec![
+                Box::new(GoogleMeetScraper),
+                Box::new(SlackHuddleScraper),
+                // To add a new platform, just add Box::new(YourScraper) here
+            ],
         }
     }
 
@@ -338,17 +448,19 @@ impl MeetDetector {
             };
         }
 
-        // Try each browser
-        for bundle_id in BROWSER_BUNDLES {
-            let c_bid = CString::new(*bundle_id).unwrap();
-            let pid = unsafe { ax_find_process(c_bid.as_ptr()) };
-            if pid < 0 {
-                continue;
-            }
+        // Try each platform scraper
+        for scraper in &self.scrapers {
+            for bundle_id in scraper.bundle_ids() {
+                let pid = match find_process(bundle_id) {
+                    Some(pid) => pid,
+                    None => continue,
+                };
 
-            let json = ffi_string(unsafe { ax_scrape_google_meet(pid) });
-            if let Ok(state) = serde_json::from_str::<MeetingState>(&json) {
-                if state.detected {
+                if let Some(mut state) = scraper.scrape(pid) {
+                    // Tag with platform name if not already set
+                    if state.platform.is_none() {
+                        state.platform = Some(scraper.name().to_string());
+                    }
                     let events = diff_states(&self.last_state, &state);
                     self.last_state = state.clone();
                     return PollResult { state, events };
@@ -356,6 +468,7 @@ impl MeetDetector {
             }
         }
 
+        // No meeting detected on any platform
         let state = MeetingState::default();
         let events = diff_states(&self.last_state, &state);
         self.last_state = state.clone();
@@ -363,7 +476,17 @@ impl MeetDetector {
     }
 }
 
+// =============================================================================
 // Screenshot support
+// =============================================================================
+
+const BROWSER_BUNDLES: &[&str] = &[
+    "com.google.Chrome",
+    "company.thebrowser.Browser",
+    "com.microsoft.edgemac",
+    "com.brave.Browser",
+    "com.apple.Safari",
+];
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct ScreenshotResult {
@@ -379,11 +502,10 @@ pub struct ScreenshotResult {
 
 pub fn capture_meet_screenshot(output_path: &str) -> ScreenshotResult {
     for bundle_id in BROWSER_BUNDLES {
-        let c_bid = CString::new(*bundle_id).unwrap();
-        let pid = unsafe { ax_find_process(c_bid.as_ptr()) };
-        if pid < 0 {
-            continue;
-        }
+        let pid = match find_process(bundle_id) {
+            Some(pid) => pid,
+            None => continue,
+        };
 
         let c_path = CString::new(output_path).unwrap();
         let json = ffi_string(unsafe { ax_capture_meet_screenshot(pid, c_path.as_ptr()) });
@@ -391,7 +513,6 @@ pub fn capture_meet_screenshot(output_path: &str) -> ScreenshotResult {
             if result.path.is_some() {
                 return result;
             }
-            // If error is "no_meet_window", try next browser
             if result.error.as_deref() != Some("no_meet_window") {
                 return result;
             }
@@ -406,11 +527,10 @@ pub fn capture_meet_screenshot(output_path: &str) -> ScreenshotResult {
 
 pub fn capture_window_screenshot(output_path: &str) -> ScreenshotResult {
     for bundle_id in BROWSER_BUNDLES {
-        let c_bid = CString::new(*bundle_id).unwrap();
-        let pid = unsafe { ax_find_process(c_bid.as_ptr()) };
-        if pid < 0 {
-            continue;
-        }
+        let pid = match find_process(bundle_id) {
+            Some(pid) => pid,
+            None => continue,
+        };
 
         let c_path = CString::new(output_path).unwrap();
         let json = ffi_string(unsafe { ax_capture_window_screenshot(pid, c_path.as_ptr()) });

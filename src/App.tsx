@@ -15,6 +15,7 @@ interface Participant {
 
 interface MeetingState {
   detected: boolean;
+  platform?: string;
   windowTitle?: string;
   url?: string;
   meetingCode?: string;
@@ -262,9 +263,9 @@ function App() {
 
       {meeting && !meeting.detected && !meeting.error && (
         <div className="no-meeting">
-          <p>No Google Meet detected</p>
+          <p>No active meeting detected</p>
           <p className="hint">
-            Open a Google Meet call in Chrome, Arc, Edge, or Brave
+            Supports Google Meet and Slack Huddles in Chrome, Arc, Edge, Brave, Safari
           </p>
         </div>
       )}
@@ -272,7 +273,14 @@ function App() {
       {meeting?.detected && (
         <div className="meeting-card">
           <div className="meeting-header">
-            <h2>{meeting.meetingTitle || "Google Meet Active"}</h2>
+            <div className="meeting-title-row">
+              <h2>{meeting.meetingTitle || (meeting.platform === "slack_huddle" ? "Slack Huddle" : "Google Meet Active")}</h2>
+              {meeting.platform && (
+                <span className={`platform-badge ${meeting.platform}`}>
+                  {meeting.platform === "google_meet" ? "Google Meet" : meeting.platform === "slack_huddle" ? "Slack Huddle" : meeting.platform}
+                </span>
+              )}
+            </div>
             {meeting.meetingCode && (
               <span className="meeting-code">{meeting.meetingCode}</span>
             )}
